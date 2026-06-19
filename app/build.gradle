@@ -1,0 +1,36 @@
+plugins {
+    id 'org.springframework.boot' version '3.2.5'
+    id 'io.spring.dependency-management' version '1.1.4'
+    id 'java'
+}
+
+group = 'com.example'
+version = '0.0.1-SNAPSHOT'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Core Spring Boot web starter
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+
+    // Actuator exposes /actuator/health, /actuator/info, /actuator/metrics, etc.
+    // Bonus Task 1: useful for monitoring service health inside Kibana dashboards
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Replaces the default Logback JSON format with a structured encoder
+    // that logstash-logback-encoder understands. This is what produces
+    // machine-readable JSON instead of plain text log lines.
+    implementation 'net.logstash.logback:logstash-logback-encoder:7.4'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}

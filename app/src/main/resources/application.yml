@@ -1,0 +1,25 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: book-service
+
+# ── Actuator (Bonus Task 1) ────────────────────────────────────────────────────
+# Expose health, info, and metrics endpoints.
+# In production you'd restrict these behind security; here everything is open
+# so you can hit http://localhost:8080/actuator/health from your browser.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+info:
+  app:
+    name: book-service
+    description: ELK Stack demo — Spring Boot book CRUD API
+    version: 0.0.1

@@ -1,0 +1,123 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# docker-compose.yml  —  ELK Demo: all four services in one file
+#
+# Start everything with:   docker compose up --build
+# Tear down with:          docker compose down -v
+# ══════════════════════════════════════════════════════════════════════════════
+
+services:
+
+  # ── Elasticsearch ────────────────────────────────────────────────────────────
+  # Central datastore. Receives documents (log events) from Logstash
+  # and serves search queries from Kibana.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: elasticsearch
+    environment:
+      # Single-node mode: no cluster formation, no replica shards needed.
+      # Perfect for local development — avoids "yellow" cluster health from
+      # unassigned replicas.
+      - discovery.type=single-node
+
+      # Disable all security (TLS, authentication, authorisation).
+      # NEVER do this in production. Here it removes cert setup friction
+      # so we can focus on the ELK learning flow.
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+
+      # Heap size: give ES 512 MB. Default is 1 GB which is too much for
+      # a demo box. Format: -Xms<initial> -Xmx<max>
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      # 9200 = REST API used by Logstash (indexing) and Kibana (querying)
+      - "9200:9200"
+    volumes:
+      # Named volume: index data survives `docker compose stop` / `start`.
+      # Without this every restart wipes your indexed logs.
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - elk
+    healthcheck:
+      # Logstash and Kibana wait for this check to pass before starting.
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ── Logstash ─────────────────────────────────────────────────────────────────
+  # Log pipeline: receives JSON over TCP from the app, enriches it, writes to ES.
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.13.4
+    container_name: logstash
+    volumes:
+      # Mount our pipeline config into the container.
+      # Logstash auto-loads *.conf files from this directory.
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    environment:
+      # Logstash JVM heap
+      - "LS_JAVA_OPTS=-Xms256m -Xmx256m"
+
+      # Disable Logstash's own X-Pack monitoring to avoid ES 403 errors
+      # when security is disabled on the ES side.
+      - xpack.monitoring.enabled=false
+    ports:
+      # 5000 = TCP input — the Spring Boot app connects here
+      - "5000:5000"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy   # wait until ES is accepting requests
+    networks:
+      - elk
+
+  # ── Kibana ───────────────────────────────────────────────────────────────────
+  # Web UI for searching, visualising, and dashboarding Elasticsearch data.
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    container_name: kibana
+    environment:
+      # Tell Kibana where Elasticsearch lives.
+      # "elasticsearch" is the Docker Compose service name — resolved by
+      # Docker's built-in DNS on the shared "elk" network.
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      # Open http://localhost:5601 in your browser
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - elk
+
+  # ── Spring Boot App ──────────────────────────────────────────────────────────
+  app:
+    build:
+      context: ./app          # Docker build context = the app/ directory
+      dockerfile: Dockerfile  # Use our multi-stage Dockerfile
+    container_name: book-service
+    environment:
+      # These env vars are read by logback-spring.xml:
+      #   ${LOGSTASH_HOST:-logstash}  → "logstash"
+      #   ${LOGSTASH_PORT:-5000}      → "5000"
+      # Using the Compose service name "logstash" works because both
+      # containers share the "elk" network — Docker DNS resolves it.
+      - LOGSTASH_HOST=logstash
+      - LOGSTASH_PORT=5000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - logstash   # Logstash should be up before the app tries to connect
+    networks:
+      - elk
+
+# ── Named Volumes ─────────────────────────────────────────────────────────────
+volumes:
+  es_data:
+    # Docker manages this volume. Data persists until you run:
+    #   docker compose down -v   (the -v flag removes volumes)
+
+# ── Network ───────────────────────────────────────────────────────────────────
+networks:
+  elk:
+    # Bridge network: containers can reach each other by service name.
+    # e.g., "elasticsearch", "logstash", "kibana", "app" are all valid hostnames.
+    driver: bridge

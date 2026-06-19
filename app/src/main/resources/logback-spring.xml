@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  logback-spring.xml  (not logback.xml)
+  Using the Spring-specific name lets Spring Boot process <springProfile> tags
+  and inject properties like ${spring.application.name}.
+-->
+<configuration>
+
+    <!--
+      ══════════════════════════════════════════════════════════════════
+      APPENDER 1 — Console (plain text for local development readability)
+      ══════════════════════════════════════════════════════════════════
+    -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!--
+      ══════════════════════════════════════════════════════════════════
+      APPENDER 2 — Logstash over TCP
+      ══════════════════════════════════════════════════════════════════
+
+      LogstashTcpSocketAppender opens a persistent TCP connection to Logstash.
+      Every log event is serialised to JSON by LogstashEncoder and sent as a
+      single newline-terminated JSON object — exactly what Logstash's tcp input
+      plugin expects when codec => json_lines is configured.
+
+      Host/port come from environment variables set in docker-compose.yml.
+      Defaults allow the app to start even without Logstash running.
+    -->
+    <appender name="LOGSTASH" class="net.logstash.logback.appender.LogstashTcpSocketAppender">
+
+        <!-- ${LOGSTASH_HOST:-logstash} resolves to the env var or falls back to "logstash"  -->
+        <destination>${LOGSTASH_HOST:-logstash}:${LOGSTASH_PORT:-5000}</destination>
+
+        <!--
+          LogstashEncoder is the heart of structured logging.
+          It converts each log event into a JSON object that includes:
+            - @timestamp       (ISO-8601)
+            - level            (INFO / ERROR / …)
+            - logger_name
+            - thread_name
+            - message
+            - stack_trace      (for exceptions)
+            - ALL MDC fields   (requestId, service, httpMethod, durationMs, …)
+
+          The MDC fields are added automatically — you don't need to mention them here.
+          That's why RequestLoggingFilter.MDC.put("requestId", …) just works.
+        -->
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <!--
+              Bonus Task 4 preview: you could add custom fields here.
+              These become top-level JSON fields in every log event.
+            -->
+            <customFields>{"application":"book-service","environment":"local"}</customFields>
+        </encoder>
+
+        <!--
+          reconnectionDelay: how long to wait before retrying a failed TCP connection.
+          Important for Docker Compose startup ordering — Logstash may not be ready
+          when the app starts. The appender will keep retrying instead of crashing.
+        -->
+        <reconnectionDelay>10 seconds</reconnectionDelay>
+
+        <!--
+          keepAliveDuration: send TCP keep-alive probes so idle connections
+          aren't silently dropped by Docker's network bridge.
+        -->
+        <keepAliveDuration>5 minutes</keepAliveDuration>
+    </appender>
+
+    <!--
+      ══════════════════════════════════════════════════════════════════
+      ROOT LOGGER
+      ══════════════════════════════════════════════════════════════════
+      INFO level: captures INFO, WARN, ERROR (DEBUG/TRACE excluded for noise).
+      Both appenders receive every qualifying log event.
+    -->
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="LOGSTASH"/>
+    </root>
+
+    <!-- Quieten noisy Spring internals to WARN so our app logs stand out -->
+    <logger name="org.springframework" level="WARN"/>
+    <logger name="org.apache.catalina" level="WARN"/>
+
+</configuration>
